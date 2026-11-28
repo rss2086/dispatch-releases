@@ -161,6 +161,14 @@ state=ready; [ -z "$missing" ] || state=failed
 printf '{"state":"%s","missing":[%s]}\n' "$state" "$missing" > "$HOME/.dispatch/provision-status.json.tmp"
 mv "$HOME/.dispatch/provision-status.json.tmp" "$HOME/.dispatch/provision-status.json"
 plog "required agents: $state"
+# Antigravity (Google's agent; its own installer, not an npm package).
+# Preloaded, never required: Google being slow or down must not fail a box
+# that already has the three agents above. Signing in is done from the phone.
+if command -v agy >/dev/null && run_bounded 5 agy --version >/dev/null 2>&1; then plog "antigravity: present"
+elif command -v curl >/dev/null \
+  && run_bounded 180 bash -c 'set -eu; t="$(mktemp)"; trap "rm -f \"$t\"" EXIT; curl -fsSL --connect-timeout 15 --max-time 120 -o "$t" https://antigravity.google/cli/install.sh; bash "$t" --dir "$1"' _ "$BIN_DIR" >/dev/null 2>&1 \
+  && run_bounded 5 "$BIN_DIR/agy" --version >/dev/null 2>&1; then plog "antigravity: installed"
+else plog "antigravity: FAILED (install it later from Agents & accounts)"; fi
 provision_gh
 install_agent agent-browser agent-browser
 if command -v agent-browser >/dev/null && [ ! -d "$HOME/.agent-browser/browsers" ]; then
