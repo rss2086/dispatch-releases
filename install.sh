@@ -157,10 +157,31 @@ for tool in claude codex opencode; do
     missing="${missing}${missing:+,}\"$tool\""
   fi
 done
-state=ready; [ -z "$missing" ] || state=failed
-printf '{"state":"%s","missing":[%s]}\n' "$state" "$missing" > "$HOME/.dispatch/provision-status.json.tmp"
-mv "$HOME/.dispatch/provision-status.json.tmp" "$HOME/.dispatch/provision-status.json"
-plog "required agents: $state"
+# One working helper is enough to hand the computer over: the person signs in
+# to the one they pay for, or uses the free one. All three used to be
+# required, so one slow download (a helper they may never use) threw away the
+# whole computer and they started again from nothing. What is missing gets
+# one more try below, after the hand-over.
+write_agent_status() {
+  printf '{"state":"%s","missing":[%s]}\n' "$1" "$2" > "$HOME/.dispatch/provision-status.json.tmp"
+  mv "$HOME/.dispatch/provision-status.json.tmp" "$HOME/.dispatch/provision-status.json"
+}
+state=ready; [ "$missing" != '"claude","codex","opencode"' ] || state=failed
+write_agent_status "$state" "$missing"
+plog "required agents: $state${missing:+ (missing: $missing)}"
+if [ -n "$missing" ]; then
+  still=""
+  for tool in claude codex opencode; do
+    case "$missing" in *"\"$tool\""*) ;; *) continue ;; esac
+    case "$tool" in claude) pkg=@anthropic-ai/claude-code ;; codex) pkg=@openai/codex ;; *) pkg=opencode-ai ;; esac
+    install_agent "$tool" "$pkg"
+    if ! command -v "$tool" >/dev/null || ! run_bounded 5 "$tool" --version >/dev/null 2>&1; then still="${still}${still:+,}\"$tool\""; fi
+  done
+  [ "$still" = '"claude","codex","opencode"' ] || state=ready
+  write_agent_status "$state" "$still"
+  plog "required agents after retry: $state${still:+ (missing: $still)}"
+fi
+# End required agents
 # Antigravity (Google's agent; its own installer, not an npm package).
 # Preloaded, never required: Google being slow or down must not fail a box
 # that already has the three agents above. Signing in is done from the phone.
@@ -268,6 +289,10 @@ else
   else plog "noto emoji: FAILED (emoji draw as boxes in deck and flyer pictures)"; fi
   rm -f "$font_tmp"
 fi
+# Also where a helper's own drawing tools look: the editors borrow the font
+# from ~/.dispatch/fonts, but a flyer the helper renders itself found no emoji
+# font and drew empty boxes.
+if [ -f "$FONT_DIR/NotoEmoji.ttf" ]; then mkdir -p "$HOME/.local/share/fonts" && ln -sf "$FONT_DIR/NotoEmoji.ttf" "$HOME/.local/share/fonts/NotoEmoji.ttf"; fi
 # Georgia in deck pictures and PDFs: the editorial deck theme uses Georgia, which
 # PowerPoint and iPhones have and a Linux box does not. Gelasio (OFL) has Georgia's
 # widths. Static faces, because DeckCraft draws a variable font at its default
