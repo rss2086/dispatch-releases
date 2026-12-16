@@ -450,7 +450,9 @@ fi
 
 # --- workspace root: where projects live and sessions start ---
 if [ -z "${DISPATCH_WORKSPACE:-}" ]; then
-  if [ -d /workspace ]; then DISPATCH_WORKSPACE=/workspace; else DISPATCH_WORKSPACE="$HOME/workspace"; mkdir -p "$DISPATCH_WORKSPACE"; fi
+  # A /workspace holding only hidden folders (.trees, .tmp) is Dispatch's own
+  # leftovers, not projects: a re-run must not move a box off ~/workspace.
+  if [ -d /workspace ] && { [ ! -d "$HOME/workspace" ] || [ -n "$(ls /workspace 2>/dev/null)" ]; }; then DISPATCH_WORKSPACE=/workspace; else DISPATCH_WORKSPACE="$HOME/workspace"; mkdir -p "$DISPATCH_WORKSPACE"; fi
 fi
 
 # --- take over from a legacy source-run server holding the port ---
