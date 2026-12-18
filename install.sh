@@ -642,6 +642,18 @@ if command -v qrencode >/dev/null && [ -n "$PAIR_SERVER" ]; then
   qrencode -t ANSIUTF8 -m 2 "dispatch://pair?server=$ENC_SERVER&token=$TOKEN" | sed 's/^/    /'
   printf '\n'
 fi
+# A short code to type instead of scanning (`dispatchd pair`, through the
+# pairing relay). Best effort and silent: no relay, an older binary or any
+# failure prints nothing and the card above stands.
+PAIR_CODE=""
+if command -v timeout >/dev/null; then
+  PAIR_CODE="$(DISPATCH_PORT="$PORT" timeout 20 "$BIN" pair --code-only ${PAIR_SERVER:+--server "$PAIR_SERVER"} 2>/dev/null || true)"
+else
+  PAIR_CODE="$(DISPATCH_PORT="$PORT" "$BIN" pair --code-only ${PAIR_SERVER:+--server "$PAIR_SERVER"} 2>/dev/null || true)"
+fi
+case "$PAIR_CODE" in
+  [A-Z][A-Z][A-Z][A-Z]-[0-9][0-9][0-9][0-9]) printf '  \033[1mOr type  %s  in Thumbs\033[0m  (good for 10 minutes)\n\n' "$PAIR_CODE" ;;
+esac
 
 say "update later from the app, or: curl -X POST -H \"Authorization: Bearer \$(cat ~/.dispatch/token)\" http://127.0.0.1:$PORT/update"
 
