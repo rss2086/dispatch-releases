@@ -385,7 +385,8 @@ missing=""
 for dep in curl tmux git jq; do command -v "$dep" >/dev/null || missing="$missing $dep"; done
 if [ -n "$missing" ]; then
   say "installing dependencies:$missing"
-  if [ "$OS" = darwin ]; then fail "please install$missing (brew install${missing}) and re-run"
+  if [ "$OS" = darwin ] && command -v brew >/dev/null; then brew install $missing
+  elif [ "$OS" = darwin ]; then fail "please install$missing (brew install${missing}) and re-run"
   elif command -v apt-get >/dev/null && [ -n "$SUDO$([ "$(id -u)" = 0 ] && echo root)" ]; then
     $SUDO apt-get update -qq && $SUDO apt-get install -y -qq $missing
   elif command -v dnf >/dev/null; then $SUDO dnf install -y -q $missing
