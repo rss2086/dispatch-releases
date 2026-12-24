@@ -138,8 +138,8 @@ install_agent() {
     # Verify the candidate before replacing an executable on the user's PATH.
     if [ "$tool" = opencode ] \
        && ! run_bounded 5 "$prefix/node_modules/.bin/$tool" --version >/dev/null 2>&1 \
-       && [ -f "$prefix/node_modules/opencode-ai/postinstall.mjs" ]; then
-      run_bounded 20 node "$prefix/node_modules/opencode-ai/postinstall.mjs" >/dev/null 2>&1 || true
+       && [ -f "$prefix/node_modules/$package/postinstall.mjs" ]; then
+      run_bounded 20 node "$prefix/node_modules/$package/postinstall.mjs" >/dev/null 2>&1 || true
     fi
     if run_bounded 5 "$prefix/node_modules/.bin/$tool" --version >/dev/null 2>&1; then
       ln -sf "$prefix/node_modules/.bin/$tool" "$BIN_DIR/$tool"
@@ -149,7 +149,7 @@ install_agent() {
 }
 install_agent claude @anthropic-ai/claude-code & claude_pid=$!
 install_agent codex @openai/codex & codex_pid=$!
-install_agent opencode opencode-ai & opencode_pid=$!
+install_agent opencode @opencode/cli & opencode_pid=$!
 wait "$claude_pid" "$codex_pid" "$opencode_pid" || true
 missing=""
 for tool in claude codex opencode; do
@@ -173,7 +173,7 @@ if [ -n "$missing" ]; then
   still=""
   for tool in claude codex opencode; do
     case "$missing" in *"\"$tool\""*) ;; *) continue ;; esac
-    case "$tool" in claude) pkg=@anthropic-ai/claude-code ;; codex) pkg=@openai/codex ;; *) pkg=opencode-ai ;; esac
+    case "$tool" in claude) pkg=@anthropic-ai/claude-code ;; codex) pkg=@openai/codex ;; *) pkg=@opencode/cli ;; esac
     install_agent "$tool" "$pkg"
     if ! command -v "$tool" >/dev/null || ! run_bounded 5 "$tool" --version >/dev/null 2>&1; then still="${still}${still:+,}\"$tool\""; fi
   done
