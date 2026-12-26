@@ -381,12 +381,50 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # --- dependencies the agents need at runtime (the server itself needs none) ---
+# A Mac gets ready-made programs in Thumbs' own folder: no Homebrew, no password,
+# and no "install developer tools" window, which the stand-in /usr/bin/git opens.
+mac_tools() {
+  local bin="$HOME/.local/bin" tools="$HOME/.local/share/thumbs-tools" tmp a sum
+  mkdir -p "$bin" "$tools"; export PATH="$bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+  tmp="$(mktemp -d)"
+  get() {
+    curl -fsSL -m 600 -o "$tmp/$1" "$3" || fail "could not download $1. Check your internet and try again"
+    [ "$(shasum -a 256 "$tmp/$1" | awk '{print $1}')" = "$2" ] || fail "the $1 download was damaged. Try again"
+  }
+  if ! command -v tmux >/dev/null; then
+    a=arm64; sum=548ea629c0439c44d8fdae413af509aa26e1ede9fc579fd9bdd731ef7d918aa9
+    [ "$ARCH" = arm64 ] || { a=x86_64; sum=d672f75b75151c27554ba0bd2ed18077db3d4117546381ec38ae5e669b2a2aba; }
+    get tmux.tgz "$sum" "https://github.com/tmux/tmux-builds/releases/download/v3.8a/tmux-3.8a-macos-$a.tar.gz"
+    tar -xzf "$tmp/tmux.tgz" -C "$tmp" && mkdir -p "$tools/tmux" && install -m 755 "$tmp/tmux" "$tools/tmux/tmux" && ln -sf "$tools/tmux/tmux" "$bin/tmux"
+  fi
+  if ! command -v jq >/dev/null; then
+    a=arm64; sum=2d75340ba57a4b4b4c8708a21c2dc8e958a48aaa8bba13b27f77f6e4c0eca07e
+    [ "$ARCH" = arm64 ] || { a=amd64; sum=e94b266e3c26690550006abe63152b782280f4e14374accdf04cbde844f00bc0; }
+    get jq "$sum" "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-$a"
+    mkdir -p "$tools/jq" && install -m 755 "$tmp/jq" "$tools/jq/jq" && ln -sf "$tools/jq/jq" "$bin/jq"
+  fi
+  if [ "$(command -v git)" = /usr/bin/git ] && ! xcode-select -p >/dev/null 2>&1; then
+    a=arm64; sum=50d3cc0c2370304a137f52083912607b458fd05b2e1fed323379a8d264b5582a
+    [ "$ARCH" = arm64 ] || { a=x64; sum=4522e2bdcc52c8f205f5fe561d337a24fa0a16d190ac47eb85fcc09a5fdb9da4; }
+    get git.tgz "$sum" "https://github.com/desktop/dugite-native/releases/download/v2.56.1-1/dugite-native-v2.56.1-43cd244-macOS-$a.tar.gz"
+    rm -rf "$tools/git"; mkdir -p "$tools/git"; tar -xzf "$tmp/git.tgz" -C "$tools/git"
+    cat > "$tools/git/thumbs-git" <<'GIT'
+#!/bin/sh
+# Written by Thumbs: Git from its own folder.
+d="$HOME/.local/share/thumbs-tools/git"
+export GIT_EXEC_PATH="$d/libexec/git-core" GIT_TEMPLATE_DIR="$d/share/git-core/templates" GIT_CONFIG_SYSTEM="$d/etc/gitconfig"
+exec "$d/bin/git" "$@"
+GIT
+    chmod 755 "$tools/git/thumbs-git" && ln -sf "$tools/git/thumbs-git" "$bin/git"
+  fi
+  rm -rf "$tmp"
+}
+if [ "$OS" = darwin ]; then mac_tools; fi
 missing=""
 for dep in curl tmux git jq; do command -v "$dep" >/dev/null || missing="$missing $dep"; done
 if [ -n "$missing" ]; then
   say "installing dependencies:$missing"
-  if [ "$OS" = darwin ] && command -v brew >/dev/null; then brew install $missing
-  elif [ "$OS" = darwin ]; then fail "please install$missing (brew install${missing}) and re-run"
+  if [ "$OS" = darwin ]; then fail "could not add$missing"
   elif command -v apt-get >/dev/null && [ -n "$SUDO$([ "$(id -u)" = 0 ] && echo root)" ]; then
     $SUDO apt-get update -qq && $SUDO apt-get install -y -qq $missing
   elif command -v dnf >/dev/null; then $SUDO dnf install -y -q $missing
@@ -421,6 +459,9 @@ fi
 BIN_DIR="$HOME/.local/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/dispatchd"
+# macOS names a program by its file when it asks for a folder, so on a Mac the
+# file is called Thumbs. `dispatchd` stays as a link for the command line.
+if [ "$OS" = darwin ]; then BIN="$HOME/.local/share/thumbs/Thumbs"; mkdir -p "${BIN%/*}"; fi
 if [ -n "${DISPATCH_BINARY:-}" ]; then
   # Dev path: install a binary built on this machine (scripts/build-dispatchd.sh)
   # instead of the latest release. Everything after this line is identical.
@@ -440,7 +481,13 @@ else
   rm -f "$TMP.sums"
 fi
 chmod 755 "$TMP"
+# The Mac app adding a helper for someone who doesn't want the background part.
+if [ -n "${DISPATCH_HELPER_ONLY:-}" ]; then
+  "$TMP" helper install "$DISPATCH_HELPER_ONLY" || { rm -f "$TMP"; exit 1; }
+  rm -f "$TMP"; exit 0
+fi
 mv "$TMP" "$BIN"
+[ "$BIN" = "$BIN_DIR/dispatchd" ] || ln -sf "$BIN" "$BIN_DIR/dispatchd"
 say "installed $BIN ($("$BIN" --version 2>/dev/null || echo binary))"
 
 # --- provisioning, foreground part: what the first session needs ---
@@ -451,9 +498,11 @@ fi
 
 # --- workspace root: where projects live and sessions start ---
 if [ -z "${DISPATCH_WORKSPACE:-}" ]; then
+  # A new Mac keeps its projects in ~/Thumbs; one that has ~/workspace stays there.
+  if [ "$OS" = darwin ] && [ ! -d "$HOME/workspace" ]; then DISPATCH_WORKSPACE="$HOME/Thumbs"; mkdir -p "$DISPATCH_WORKSPACE"
   # A /workspace holding only hidden folders (.trees, .tmp) is Dispatch's own
   # leftovers, not projects: a re-run must not move a box off ~/workspace.
-  if [ -d /workspace ] && { [ ! -d "$HOME/workspace" ] || [ -n "$(ls /workspace 2>/dev/null)" ]; }; then DISPATCH_WORKSPACE=/workspace; else DISPATCH_WORKSPACE="$HOME/workspace"; mkdir -p "$DISPATCH_WORKSPACE"; fi
+  elif [ -d /workspace ] && { [ ! -d "$HOME/workspace" ] || [ -n "$(ls /workspace 2>/dev/null)" ]; }; then DISPATCH_WORKSPACE=/workspace; else DISPATCH_WORKSPACE="$HOME/workspace"; mkdir -p "$DISPATCH_WORKSPACE"; fi
 fi
 
 # --- take over from a legacy source-run server holding the port ---
@@ -479,6 +528,7 @@ if [ "$OS" = darwin ]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.dispatch.dispatchd</string>
+  <key>AssociatedBundleIdentifiers</key><string>com.thumbs.terminal</string>
   <key>ProgramArguments</key><array><string>$BIN</string></array>
   <key>EnvironmentVariables</key><dict>
     <key>HOME</key><string>$HOME</string>
