@@ -19,6 +19,8 @@ PORT="${DISPATCH_PORT:-4000}"
 
 say()  { printf '\033[1m[thumbs]\033[0m %s\n' "$*"; }
 fail() { printf '\033[31m[thumbs]\033[0m %s\n' "$*" >&2; exit 1; }
+# fetch <curl options, with -o>: a website away for a moment is asked again.
+fetch() { local i; for i in 2 4 6; do curl "$@" && return; sleep "$i"; done; curl "$@"; }
 
 # --- provisioning (sprite, or DISPATCH_FULL=1) ------------------------------
 # Foreground: small and needed by the first session (gh, profile). Background:
@@ -388,7 +390,7 @@ mac_tools() {
   mkdir -p "$bin" "$tools"; export PATH="$bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
   tmp="$(mktemp -d)"
   get() {
-    curl -fsSL -m 600 -o "$tmp/$1" "$3" || fail "could not download $1. Check your internet and try again"
+    fetch -fsSL -m 600 -o "$tmp/$1" "$3" || fail "could not download $1. Check your internet and try again"
     [ "$(shasum -a 256 "$tmp/$1" | awk '{print $1}')" = "$2" ] || fail "the $1 download was damaged. Try again"
   }
   if ! command -v tmux >/dev/null; then
@@ -473,8 +475,8 @@ else
   URL="https://github.com/$REPO/releases/latest/download/$ASSET"
   say "downloading $ASSET from $REPO"
   TMP="$(mktemp)"
-  curl -fSL --progress-bar "$URL" -o "$TMP"
-  curl -fsSL "https://github.com/$REPO/releases/latest/download/checksums.txt" -o "$TMP.sums"
+  fetch -fSL --progress-bar "$URL" -o "$TMP"
+  fetch -fsSL "https://github.com/$REPO/releases/latest/download/checksums.txt" -o "$TMP.sums"
   WANT="$(grep "$ASSET\$" "$TMP.sums" | awk '{print $1}')"
   if command -v sha256sum >/dev/null; then GOT="$(sha256sum "$TMP" | awk '{print $1}')"; else GOT="$(shasum -a 256 "$TMP" | awk '{print $1}')"; fi
   [ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || fail "checksum mismatch — refusing to install"
