@@ -705,7 +705,7 @@ else
   PAIR_CODE="$(DISPATCH_PORT="$PORT" "$BIN" pair --code-only ${PAIR_SERVER:+--server "$PAIR_SERVER"} 2>/dev/null || true)"
 fi
 case "$PAIR_CODE" in
-  [A-Z][A-Z][A-Z][A-Z]-[0-9][0-9][0-9][0-9]) printf '  \033[1mOr type  %s  in Thumbs\033[0m  (good for 10 minutes)\n\n' "$PAIR_CODE" ;;
+  [A-Z][A-Z][A-Z][A-Z]-[0-9][0-9][0-9][0-9]|[A-Z][A-Z][A-Z][A-Z]-[A-Z][A-Z][A-Z][A-Z]-[0-9][0-9][0-9][0-9]) printf '  \033[1mOr type  %s  in Thumbs\033[0m  (good for 10 minutes)\n\n' "$PAIR_CODE" ;;
 esac
 
 say "update later from the app, or: curl -X POST -H \"Authorization: Bearer \$(cat ~/.dispatch/token)\" http://127.0.0.1:$PORT/update"
